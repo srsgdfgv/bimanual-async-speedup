@@ -104,6 +104,8 @@ def main() -> None:
     ap.add_argument("--plot", type=int, default=3)
     ap.add_argument("--rho_from_entropy", action="store_true",
                     help="set rho to mean DemoSpeedup 2/4 keep ratio on /labels")
+    ap.add_argument("--natural_rho", action="store_true",
+                    help="keep density from label frequency only (no shared budget, no /labels)")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(open(args.task_cfg))
@@ -133,8 +135,10 @@ def main() -> None:
     if args.max_episodes is not None:
         h5_paths = h5_paths[: args.max_episodes]
 
-    if args.method == "full":
+    if args.method == "full" or args.natural_rho:
         rho = None
+        if args.natural_rho:
+            print("rho=None (natural density from frequency; no /labels)")
     elif args.rho is not None:
         rho = args.rho
     elif args.rho_from_entropy or cfg["resample"]["rho"] is None:

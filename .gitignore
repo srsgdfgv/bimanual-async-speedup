@@ -45,10 +45,19 @@ MUJOCO_LOG.TXT
 *.local.md
 docs/TEAMMATE_HANDOFF.local.md
 
+# Private / interview prep (never push)
+面试/
+slides/
+*Zone.Identifier
+
 # Local data mounts (symlinks look like files to git — no trailing slash)
 data/sim_*
 data/outputs/
 data/outputs
+data/baseline_speedup_eval/
+data/baseline_speedup_ckpt/
+data/**/*.npz
+data/**/*.txt
 data/.local_paths.env
 !data/.gitkeep
 !data/README.md
@@ -58,6 +67,7 @@ experiments/**/outputs/
 experiments/**/*.ckpt
 !experiments/**/.gitkeep
 !experiments/**/*.md
+!experiments/bimanual_v1/plots/*.png
 
 # OS
 .DS_Store

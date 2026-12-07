@@ -1,11 +1,17 @@
-# Pinned from the working `aloha` env used for all DemoSpeedup / kin_seg runs.
-# CUDA 11.8 wheels; adjust the torch index URL if the lab server uses another CUDA.
+# Pinned from the working `aloha` env. Torch cu118 wheels; change index if needed.
+# `av` from conda-forge (pip av==10 often fails to build against newer Cython).
 name: tsresample
 channels:
   - conda-forge
 dependencies:
   - python=3.9
   - pip
+  - cmake          # mujoco -> egl_probe 编译需要
+  - cxx-compiler
+  - make
+  - pkg-config
+  - ffmpeg
+  - av=10.0.0
   - pip:
       - --extra-index-url https://download.pytorch.org/whl/cu118
       - torch==2.7.1+cu118
@@ -40,7 +46,6 @@ dependencies:
       - robomimic==0.2.0
       - gym==0.26.2
       - imageio==2.22.0
-      - av==10.0.0
       - scikit-image==0.19.3
       - scikit-video==1.1.11
       - numba==0.53.1

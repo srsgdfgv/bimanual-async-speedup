@@ -26,8 +26,12 @@ export NUM_ROLLOUTS
 export TSR_NO_RESUME=1
 [[ -n "$NUM_EPISODES" ]] && export NUM_EPISODES
 
-# Shared rho is computed from entropy /labels (DemoSpeedup 2/4).
-pre_args=(--task "$TASK" --need_labels)
+# Fair multi-method compare needs entropy /labels for a shared keep ratio rho.
+# Stage-1 tsr-only (no entropy in METHODS): skip labels; use natural density.
+NEED_LABELS=0
+[[ " $METHODS " == *" entropy "* ]] && NEED_LABELS=1
+pre_args=(--task "$TASK")
+[[ "$NEED_LABELS" == 1 ]] && pre_args+=(--need_labels)
 [[ -n "$NUM_EPISODES" ]] && pre_args+=(--num_episodes "$NUM_EPISODES")
 echo "== preflight =="
 "$PY" scripts/preflight.py "${pre_args[@]}"
@@ -37,12 +41,19 @@ track_args=(--task_cfg "$CFG" --out_dir "$TRACK" --workers "$WORKERS" --skip_exi
 [[ -n "$NUM_EPISODES" ]] && track_args+=(--max_episodes "$NUM_EPISODES")
 "$PY" sim_tools/track_episodes.py "${track_args[@]}"
 
-# Shared keep budget from entropy 2/4 (stable across methods/leads).
-rho_args=(--task_cfg "$CFG" --method entropy --lead_sec 0 --rho_from_entropy --tag "_rho_probe" --plot 0)
-[[ -n "$NUM_EPISODES" ]] && rho_args+=(--max_episodes "$NUM_EPISODES")
-"$PY" scripts/make_keep_idx.py "${rho_args[@]}" >/tmp/tsr_rho_probe.log
-RHO="$("$PY" -c "import json; print(json.load(open('data/outputs/tsr/${TASK}/keep/_rho_probe/summary.json'))['rho'])")"
-echo "== shared rho=${RHO} =="
+RHO=""
+USE_NATURAL_RHO=0
+if [[ "$NEED_LABELS" == 1 ]]; then
+  # Shared keep budget from entropy 2/4 (stable across methods/leads).
+  rho_args=(--task_cfg "$CFG" --method entropy --lead_sec 0 --rho_from_entropy --tag "_rho_probe" --plot 0)
+  [[ -n "$NUM_EPISODES" ]] && rho_args+=(--max_episodes "$NUM_EPISODES")
+  "$PY" scripts/make_keep_idx.py "${rho_args[@]}" >/tmp/tsr_rho_probe.log
+  RHO="$("$PY" -c "import json; print(json.load(open('data/outputs/tsr/${TASK}/keep/_rho_probe/summary.json'))['rho'])")"
+  echo "== shared rho=${RHO} =="
+else
+  USE_NATURAL_RHO=1
+  echo "== no entropy in METHODS: natural rho (no /labels, no shared budget) =="
+fi
 
 failures=()
 run_group() {
@@ -66,7 +77,12 @@ run_group() {
   local mk=(--task_cfg "$CFG" --method "$method" --tag "$tag" --out_dir "$keep" --plot 1)
   [[ -n "$NUM_EPISODES" ]] && mk+=(--max_episodes "$NUM_EPISODES")
   if [[ "$method" != "full" ]]; then
-    mk+=(--lead_sec "$lead" --rho "$RHO")
+    mk+=(--lead_sec "$lead")
+    if [[ "$USE_NATURAL_RHO" == 1 ]]; then
+      mk+=(--natural_rho)
+    else
+      mk+=(--rho "$RHO")
+    fi
   fi
   if [[ "$method" == "tsr" ]]; then
     mk+=(--track_dir "$TRACK")
