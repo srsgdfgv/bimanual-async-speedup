@@ -7,6 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
+import h5py
 import hdbscan
 import matplotlib
 
@@ -19,6 +20,7 @@ for p in (ROOT, ROOT / "third_party", ROOT / "third_party" / "act"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
+from bimanual.metrics import arm_motion_masks  # noqa: E402
 from bimanual.per_arm_entropy import compute_per_arm_entropy  # noqa: E402
 
 DEFAULT_CKPT_DIR = "/home/lee/projects/demospeedup/aloha/data/outputs/ACT_ckpt/sim_insertion_human_e3000"
@@ -84,6 +86,56 @@ def _budget_matched_min_labels(
     if k_prec > 0:
         cand = smoothed[init_casual_frames:]
         chosen = np.argsort(cand, kind="stable")[:k_prec]
+        labels[init_casual_frames + chosen] = 0
+    return labels
+
+
+def _long_idle_mask(active_mask: np.ndarray, min_run: int = 10) -> np.ndarray:
+    """Return True only on contiguous idle runs of length >= min_run (preserves fine micro-pauses)."""
+    T = len(active_mask)
+    out = np.zeros(T, dtype=bool)
+    i = 0
+    while i < T:
+        if active_mask[i]:
+            i += 1
+            continue
+        j = i
+        while j < T and (not active_mask[j]):
+            j += 1
+        if j - i >= min_run:
+            out[i:j] = True
+        i = j
+    return out
+
+
+def _select_pre_end_matched(
+    score: np.ndarray,
+    orig_labels: np.ndarray,
+    t_end: int,
+    smooth_win: int = 11,
+    init_casual_frames: int = 50,
+) -> np.ndarray:
+    """Match exact precision count inside [0, t_end) while keeping trailing [t_end:] identical to orig_labels."""
+    w = max(1, int(smooth_win))
+    clipped = np.clip(np.asarray(score, dtype=np.float64), -5.0, 3.0)
+    if w > 1:
+        pad_l = w // 2
+        pad_r = w - 1 - pad_l
+        smoothed = np.convolve(
+            np.pad(clipped, (pad_l, pad_r), mode="edge"),
+            np.ones(w, dtype=np.float64) / w,
+            mode="valid",
+        )
+    else:
+        smoothed = clipped
+
+    labels = np.asarray(orig_labels, dtype=np.int64).copy()
+    k_pre = int((labels[:t_end] == 0).sum())
+    labels[:t_end] = 1
+    avail = max(0, t_end - init_casual_frames)
+    k = max(0, min(k_pre, avail))
+    if k > 0:
+        chosen = np.argsort(smoothed[init_casual_frames:t_end], kind="stable")[:k]
         labels[init_casual_frames + chosen] = 0
     return labels
 
@@ -352,22 +404,54 @@ def main() -> None:
         summary = res["summary"]
 
     lbl_orig_list, lbl_bm_list, lbl_hdb_min_list, lbl_hdb_union_list = [], [], [], []
+    lbl_global_idle_gated_list, lbl_perarm_active_gated_list = [], []
     L_close_arr, R_close_arr, dil_L_arr, dil_R_arr = [], [], [], []
+    dataset_dir = Path(args.dataset_dir)
 
     for ep in episodes:
         z_l = np.asarray(ep["z_L"], dtype=np.float64)
         z_r = np.asarray(ep["z_R"], dtype=np.float64)
+        z_g = np.asarray(ep["z_global"], dtype=np.float64)
         if ep.get("labels") is None:
-            raise ValueError(f"Episode {ep['episode']} is missing /labels in dataset {args.dataset_dir}")
-        lbl_orig = np.asarray(ep["labels"], dtype=np.int64)
+            lbl_orig = _hdbscan_labels(z_g, init_casual_frames=50)
+        else:
+            lbl_orig = np.asarray(ep["labels"], dtype=np.int64)
         lbl_bm = _budget_matched_min_labels(z_l, z_r, lbl_orig, smooth_win=args.smooth_win, init_casual_frames=50)
         lbl_hdb_min = _hdbscan_labels(np.minimum(z_l, z_r), init_casual_frames=50)
         lbl_hdb_union = np.minimum(_hdbscan_labels(z_l, 50), _hdbscan_labels(z_r, 50))
+
+        # Stage-2 active-arm gated labels (strict equal PreEndLen budget inside [0, t_end))
+        ep_hdf5 = dataset_dir / f"episode_{int(ep['episode'])}.hdf5"
+        with h5py.File(ep_hdf5, "r") as f:
+            qpos = f["/observations/qpos"][()]
+        m = arm_motion_masks(qpos)
+        mL = np.concatenate([m["mL"], [False]])
+        mR = np.concatenate([m["mR"], [False]])
+        act_idx = np.flatnonzero(mL | mR)
+        t_end = min(len(lbl_orig), int(act_idx[-1]) + 15) if len(act_idx) else len(lbl_orig)
+        actL = ~_long_idle_mask(mL, min_run=10)
+        actR = ~_long_idle_mask(mR, min_run=10)
+
+        s_global_gated = z_g.copy()
+        s_global_gated[(~actL) & (~actR)] = 3.0
+        lbl_global_idle = _select_pre_end_matched(
+            s_global_gated, lbl_orig, t_end, smooth_win=args.smooth_win, init_casual_frames=50
+        )
+
+        s_perarm_gated = np.full(len(lbl_orig), 3.0, dtype=np.float64)
+        s_perarm_gated[actL & actR] = np.minimum(z_l[actL & actR], z_r[actL & actR])
+        s_perarm_gated[actL & (~actR)] = z_l[actL & (~actR)]
+        s_perarm_gated[(~actL) & actR] = z_r[(~actL) & actR]
+        lbl_perarm_active = _select_pre_end_matched(
+            s_perarm_gated, lbl_orig, t_end, smooth_win=args.smooth_win, init_casual_frames=50
+        )
 
         lbl_orig_list.append(lbl_orig)
         lbl_bm_list.append(lbl_bm)
         lbl_hdb_min_list.append(lbl_hdb_min)
         lbl_hdb_union_list.append(lbl_hdb_union)
+        lbl_global_idle_gated_list.append(lbl_global_idle)
+        lbl_perarm_active_gated_list.append(lbl_perarm_active)
 
         L_close_arr.append(-1 if ep.get("L_close") is None else int(ep["L_close"]))
         R_close_arr.append(-1 if ep.get("R_close") is None else int(ep["R_close"]))
@@ -388,6 +472,8 @@ def main() -> None:
         labels_budget_matched=_pack(lbl_bm_list),
         labels_hdbscan_min=_pack(lbl_hdb_min_list),
         labels_hdbscan_union=_pack(lbl_hdb_union_list),
+        labels_global_idle_gated=_pack(lbl_global_idle_gated_list),
+        labels_perarm_active_gated=_pack(lbl_perarm_active_gated_list),
         L_close=np.asarray(L_close_arr, dtype=np.int64),
         R_close=np.asarray(R_close_arr, dtype=np.int64),
         dil_L=np.asarray(dil_L_arr, dtype=np.float32),
@@ -401,6 +487,8 @@ def main() -> None:
         ("labels_budget_matched", lbl_bm_list),
         ("labels_hdbscan_min", lbl_hdb_min_list),
         ("labels_hdbscan_union", lbl_hdb_union_list),
+        ("labels_global_idle_gated", lbl_global_idle_gated_list),
+        ("labels_perarm_active_gated", lbl_perarm_active_gated_list),
     ]
     audit_map = {name: _audit_label_method(seq, episodes) for name, seq in methods}
 

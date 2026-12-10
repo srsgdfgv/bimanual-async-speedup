@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "description": "Frozen Stage 1 unified evaluation protocol for Bimanual Asynchronous Temporal Resampling.",
+  "ckpt_name": "policy_last.ckpt",
+  "task_name": "sim_insertion_human",
+  "high_gain": true,
+  "temporal_agg": true,
+  "temporal_agg_k": 0.01,
+  "temporal_agg_dtype": "float64",
+  "max_timesteps": 500,
+  "dt": 0.02,
+  "camera_names": ["top"],
+  "num_rollouts": 100,
+  "eval_seed": 1000,
+  "paired_init_poses": true,
+  "task_defaults": {
+    "sim_insertion_human": {
+      "max_timesteps": 500,
+      "xml_normal": "bimanual_viperx_insertion.xml",
+      "xml_high_gain": "bimanual_viperx_insertion_high_gain.xml"
+    },
+    "sim_transfer_cube_human": {
+      "max_timesteps": 400,
+      "xml_normal": "bimanual_viperx_transfer_cube.xml",
+      "xml_high_gain": "bimanual_viperx_transfer_cube_high_gain.xml"
+    }
+  }
+}
