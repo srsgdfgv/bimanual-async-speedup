@@ -1,90 +1,174 @@
-# Bimanual Asynchronous Temporal Resampling & Parallel Re-Scheduling
+# Bimanual Asynchronous Temporal Resampling & Empirical Diagnosis
 
-> **研究主线（Mainline）**：面向人类双臂遥操作模仿学习的**双臂异步时钟 $(\tau_L(t), \tau_R(t))$、因果同步屏障并行重排与分臂熵反稀释**（`bimanual/`、`scripts/bimanual/`、`experiments/bimanual_v1/`）。  
-> 详细实验演进见 [experiments/EXPERIMENT_LOG.md](experiments/EXPERIMENT_LOG.md)，阶段汇总报告与图表见 [experiments/bimanual_v1/SUMMARY.md](experiments/bimanual_v1/SUMMARY.md)。  
-> 原有的单时钟交互几何重采样（**Legacy TSR V1**：`tsr/`、`adapters/`、`experiments/e1_lead/`、[docs/LEGACY_TSR_V1.md](docs/LEGACY_TSR_V1.md)）完整保留作为基线工具归档（其中 `tsr/` 的物体追踪与 FK 模块亦被 `bimanual/parallel_reschedule.py` 复用）。
+[![Project Page](https://img.shields.io/badge/Project_Page-GitHub_Pages-2A9D8F?style=flat-square)](https://srsgdfgv.github.io/bimanual-async-speedup/)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-4C78A8?style=flat-square)](environment.yml)
+[![PyTorch](https://img.shields.io/badge/Framework-PyTorch_ACT-EE4C2C?style=flat-square)](third_party/act/)
+[![MuJoCo 2.3.3](https://img.shields.io/badge/Simulator-MuJoCo_2.3.3-54A24B?style=flat-square)](configs/bimanual_eval_config.json)
+[![中文文档](https://img.shields.io/badge/Docs-中文说明-grey?style=flat-square)](docs/README_ZH.md)
+
+> **Research question**: Can trajectory speedup for bimanual human teleoperation (`ALOHA sim_insertion_human` & `sim_transfer_cube_human`) be improved by breaking the **single scalar speed clock $s(t)$** assumption—and what actually limits offline re-scheduling and per-arm scalar re-labeling under rigorous controlled evaluation?
+
+This repository provides a reproducible, end-to-end empirical investigation built on **ACT** and **DemoSpeedup**. Rather than reporting cherry-picked best checkpoints, every claim is backed by **bit-exact evaluator parity audits**, **3-seed × 100-rollout paired evaluations (`policy_last.ckpt`)**, **strict equal-effective-budget ablations**, and **transparent negative-result root-cause analyses** that pinpoint why true decoupled dual clocks $(s_L(t), s_R(t))$ with wrist-level observability are needed next.
 
 ---
 
-## 核心动机与主要发现
+## Executive Summary (1-Minute Read)
 
-现有轨迹加速方法（DemoSpeedup、SAIL、ESPADA 等）均默认**整台机器人共享同一标量倍率 $s(t)$**。在 ALOHA 人类双臂遥操作中，这一假设存在两类结构性瓶颈：
+1. **Human Teleoperation Asynchrony (4 ALOHA Datasets, 50 Demos Each)**: Human demonstrations exhibit **52.6%** single-arm serial activity on `sim_insertion_human` (**6.1×** higher than scripted `8.6%`), a **2.16s** mean inter-arm grasp gap, and **20–25×** higher cross-demo grasp-phase standard deviation (`63.3 / 27.9` vs `2.5 / 1.4` frames).
+2. **Training-Free Kinematic Speedup + Precision Lead (Stage 0)**: Pure kinematic acceleration fails at the `3 -> 4` insertion bottleneck (`16%` vs `20%` Full ACT due to approach overshoot). Shifting precision onsets earlier by $N^* = 40$ frames (`0.8s`) recovers performance to **`28%`** (`+12pp`) while cutting execution time nearly in half (`7.17s -> 3.64s`) without training any proxy policy.
+3. **Bit-Exact Evaluator Audit & Statistical Power (Stage 1)**: Isolated why an earlier evaluator diverged (`34%` vs `22%`): a `float32` cast on `temporal_agg` weights (vs `float64` in upstream ACT) injected a `4.32e-8` initial delta that grew to `1.02e-1` via chaotic MuJoCo contact dynamics, compounded by `N=50` sampling noise (`orig_s0` split: **`34.0%`** on first 50 vs **`20.0%`** on second 50). Fixing `float64` restored **10/10 bit-exact trajectory parity** (`mean return = 379.2`), and we froze **`policy_last.ckpt` + `N=100` paired rollouts** ([bimanual_eval_config.json](configs/bimanual_eval_config.json)).
+4. **Idle-Arm Low-Entropy Hijacking & Zero-Sum Scalar-Clock Ceiling (Stages 2–3)**: Decomposing 14-DoF action entropy into $(H_L, H_R)$ over 25,000 frames revealed that **stationary arms exhibit `85.3%–100.0%` low-entropy (`z < 0`)**, causing upstream DemoSpeedup to spend **`48.4%`** of its precision budget on idle frames. Under **strict equal effective pre-end length (`PreEndLen = 164.5`)** and **3-seed × N=100 controlled training (`15,000` updates)**, reallocating scalar precision frames toward single-arm grasps (`48.4% -> 75.6%`) unavoidably stole **`-8.9pp`** from `Insertion` (`64.1% -> 55.2%`), dropping closed-loop `policy_last.ckpt` success from **`26.0% ± 0.8%` (`3.31s`)** (`orig`) to **`22.7% ± 1.9%` (`3.49s`)** (`perarm_active_gated`)—cleanly falsifying scalar-clock re-labeling and motivating decoupled policy-level clocks $(s_L, s_R)$.
 
-1. **认知串行与高相位方差**：`sim_insertion_human` 存在 **52.6%** 的单臂串行占比（`scripted` 仅 8.6%）、平均 **2.16s** 左右手抓取时差，以及高达 **63.3 / 27.9 帧** 的跨示范抓握波动（`scripted` 仅 2.5 / 1.4 帧）。
-2. **全局 14-DoF 熵稀释与单臂拖累**：将左右臂 7-DoF 联合计算动作熵时，一臂精细抓握常被另一臂自由运送稀释；全量 50 条审计下 `corr(z_L, z_R) = +0.460`，近 **27.6%** 时间步两臂精密需求相反，并有 **37.5%** 的全局精密帧实际仅单臂运动。
+---
 
-### 当前关键实证摘要
+## Visual Highlights
 
-| 模块 / 实验 | 核心设置 | 关键实测结论 | 详表链接 |
+### 1. Stage Funnel & Controlled 3-Seed × N=100 Evaluation
+![Task Stage Funnel and Controlled 3-Seed Evaluation](experiments/bimanual_v1/plots/fig1_stage_funnel_and_controlled_eval.png)
+*Left: `sim_insertion_human` stage funnel (`N=50`) exposing the `3 -> 4` precision insertion bottleneck and `+12pp` recovery via Precision Lead (`N*=40`). Right: Controlled `policy_last.ckpt` evaluation (`N=100` paired initial poses) comparing 3 training seeds of `orig` (`26.0% ± 0.8%`, `3.31s`) vs `perarm_active_gated` (`22.7% ± 1.9%`, `3.49s`), alongside the `N=50` split (`34.0%` vs `20.0%`).*
+
+### 2. Stationary-Arm Low-Entropy Hijacking & Equal-Budget Allocation Audit
+![Stationary-Arm Low-Entropy Hijacking and Strict Equal-Budget Allocation](experiments/bimanual_v1/plots/fig2_entropy_regime_and_budget_audit.png)
+*Left: Across 25,000 frames (`50` demos), an idle arm enters low entropy `85.3%–100.0%` of the time, hijacking naive `min(z_L, z_R)` and wasting `48.4%` of upstream DemoSpeedup's precision budget. Right: Under strict equal pre-end compressed length (`PreEndLen = 164.5`), boosting single-arm grasp precision on a single shared scalar clock zero-sum reduces `Insertion` coverage (`64.1% -> 55.2%`).*
+
+### 3. Bimanual Asynchrony Diagnostics & Causal-Barrier Replay (`v2.0 -> v2.4`)
+![Bimanual Asynchrony and Causal-Barrier Parallel Replay](experiments/bimanual_v1/plots/fig3_bimanual_diag_and_replay.png)
+*Left: Human teleoperation has `6.1×` higher single-arm serial share and `20–25×` higher grasp-phase std than scripted baselines. Right: Decoupling empty-hand (`0.02 rad`) vs carry-state (`0.005 rad`) drift thresholds lifts MuJoCo parallel replay retention to `84.1% (37/44)`, while paired ACT training (`14%` vs `18%`) exposes why right-aligning `t=0` injects high variance into the left arm.*
+
+<details>
+<summary><b>View Episode-Level Entropy Dilution Case Study (per_arm_entropy_dilution_case.png)</b></summary>
+
+![Per-Arm Entropy Dilution Case Study](experiments/bimanual_v1/plots/per_arm_entropy_dilution_case.png)
+
+</details>
+
+---
+
+## Controlled Benchmark Tables
+
+### A. Stage 0 — Task Funnel & Training-Free Precision Lead (`sim_insertion_human`, `N=50`, `seed=0`)
+
+| Group | Label Source | Gripper Gain | `>=1` | `>=2` | `>=3` | **`>=4` (Success)** | Avg Success Time | Mean Return |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| **A** Full Baseline | None (1× full) | normal | 82% | 62% | 52% | **20%** (10/50) | 7.17s (358.4 steps) | 281 |
+| **D** Kin (No Lead) | Kinematic GMM | high | 86% | 76% | 72% | **16%** (8/50) | 3.85s (192.5 steps) | 597 |
+| **E** Kin + Lead40 | Kinematic + `-40` frames | high | 90% | 76% | 68% | **28%** (14/50) | **3.64s** (182.2 steps) | 482 |
+| **B** DemoSpeedup | Proxy ACT 14D entropy | high | 90% | 86% | 72% | **34%** (17/50) | **3.49s** (174.5 steps) | 422 |
+
+### B. Stage 1 — Evaluator Parity & Sampling Variance Audit ([stage1_eval_audit.md](experiments/bimanual_v1/stage1_eval_audit.md))
+
+| Audit Check | Configuration | Outcome | Root Cause / Finding |
 |---|---|---|---|
-| **双臂异步诊断** | 4 份 ALOHA 数据集（各 50 条） | `human` 单臂串行 `52.6%`（6.1× 于 scripted）；`idle=31.3%` | [SUMMARY.md](experiments/bimanual_v1/SUMMARY.md#1-四份-aloha-示范集的双臂异步量化诊断各-50-条) |
-| **因果屏障并行重排** | `v2.0→v2.4`，1× 原速，MuJoCo 校验 | 空手/持物静止阈值解耦（`0.02` vs `0.005 rad`），物理保持率 **`84.1%` (37/44)** | [SUMMARY.md](experiments/bimanual_v1/SUMMARY.md#3-因果同步屏障并行重排--mujoco-物理回放校验v20--v24) |
-| **37 对配对 ACT 对照** | `orig_matched` vs `async_s1`（1×） | 同动率升 `40.1%→48.2%`，但 70.9/91.5 帧为末尾无效裁剪且右对齐传染左手方差（`18% vs 14%`） | [SUMMARY.md](experiments/bimanual_v1/SUMMARY.md#4-37-对同源配对-act-闭环对照orig_matched-vs-async_s1--排除实验) |
-| **分臂熵反稀释 (Option 1)** | 50 条审计 + 并集标签闭环（N=50） | `policy_best` 达 **`34.0%`**（基线同评测 `16.0%`/`22.0%`），暴露并集预算膨胀（Prec `60.3%→75.5%`） | [SUMMARY.md](experiments/bimanual_v1/SUMMARY.md#5-option-1-分臂并集标签闭环对比baseline_speedup-vs-bimanual_union) |
+| **Single-line numerical diff** | Same `pose0`, `env_bc` (`float64`) vs old `async` (`float32`) | `4.32e-8` (`t=0`) → `1.02e-1` (`max`) | `exp_w.float()` in `temporal_agg` diverges in MuJoCo contact dynamics |
+| **Post-fix parity (`N=10`)** | Fixed `float64` in [eval_rollout_async.py](bimanual/eval_rollout_async.py) | **10/10 identical `max_reward`** | Exact match (`Mean return = 379.2`, `0.000e+00` stats/pose diff) |
+| **Eval seed variance (`N=100`)** | `baseline_speedup_ckpt` (`policy_last`, seeds `1000/2000/3000`) | `24% / 23% / 20%` (**`22.3% ± 1.7%`**) | `3.38s / 3.19s / 3.47s` (`3.35s` avg) |
+| **`N=50` split on `orig_s0`** | Same `policy_last.ckpt`, `N=100` split in half | First 50: **`34.0%`** · Second 50: **`20.0%`** | Proves `N=50` suffers 14pp lottery variance; frozen protocol uses `N=100` |
+
+### C. Stage 2 — Strict Equal-Effective-Budget Label Audit (`50` Demos, `PreEndLen = 164.5`)
+
+| Method (matched `[0, t_end)` precision count) | `PreEndLen` | `L_grasp` | `R_grasp` | `Insertion` | `BothMov` | `PreIdle` Waste | Switch Rate |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `labels_orig` (14D HDBSCAN) | 164.5 | 48.4% | 56.2% | **64.1%** | 25.9% | 84.4% | 0.0420 |
+| `naive_min` (`min(z_L, z_R)`) | 164.5 | 48.8% | 63.8% | 61.1% | 18.6% | 88.6% | 0.0149 |
+| `motion_only` (no entropy) | 164.5 | 89.1% | 79.7% | 36.7% | 61.4% | 3.4% | 0.0179 |
+| `global_idle_gated` (14D + run≥10 idle gate) | 164.5 | 68.2% | 73.6% | 51.4% | 42.7% | 25.7% | 0.0243 |
+| `perarm_active_gated` (7D + run≥10 idle gate) | 164.5 | **75.6%** | 64.5% | 55.2% | **55.5%** | 22.5% | 0.0279 |
+
+### D. Stage 3 — Controlled 3-Seed × `N=100` Closed-Loop Evaluation (`policy_last.ckpt`)
+
+> Controlled invariants: identical `ACT` (`chunk_size=25`, `hidden_dim=512`, `kl_weight=10`), identical `15,000` gradient updates (`3000` epochs × `5` batches), identical 40/10 split (`set_seed(1)`), identical paired `100` initial `BOX_POSE` rollouts (`eval_seed=1000`, `high_gain=True`).
+
+| Scheme | `seed=0` | `seed=1` | `seed=2` | **Mean ± Std** | Success Duration (s0 / s1 / s2) | Verdict |
+|---|---:|---:|---:|---:|---|---|
+| **`orig`** (14D DemoSpeedup `/labels`) | **27.0%** | **25.0%** | **26.0%** | **`26.0% ± 0.8%`** | `3.47s / 3.24s / 3.23s` (**`3.31s`** avg) | Strong, low-variance baseline |
+| **`perarm_active_gated`** (7D, equal `PreEndLen`) | 24.0% | 24.0% | 20.0% | **`22.7% ± 1.9%`** | `3.22s / 3.25s / 4.00s` (`3.49s` avg) | **-3.3pp (3/3 seeds)** — falsifies scalar re-labeling |
+
+*(Earlier `labels_hdbscan_union` exploratory run inflated precision budget `60.3% -> 75.5%` and reached `34.0%` only on `policy_best.ckpt` at `4.12s`, while scoring `16.0%` on `policy_last.ckpt` at `4.78s`.)*
 
 ---
 
-## 仓库结构
+## Quickstart & Reproducibility
 
-```text
-bimanual/                 # [主线] 双臂异步核心模块
-  metrics.py              #   双臂活跃掩码、单臂串行占比、抓握帧检测与统一统计
-  eval_rollout_async.py   #   ACT / DemoSpeedup checkpoint 闭环 rollout 与异步指标采集
-  per_arm_entropy.py      #   14-DoF 全局熵拆解为 (H_L, H_R)，量化熵稀释与单臂拖累
-  parallel_reschedule.py  #   因果同步屏障、空/持物阈值解耦重排与 MuJoCo 物理校验（复用 tsr/）
-scripts/bimanual/         # [主线] 诊断、物理重排、分臂打标、训练与评测脚本
-experiments/
-  EXPERIMENT_LOG.md       # 全项目演进总账（Stage 0 -> Stage 1 止损 -> Stage 2 -> Stage 3）
-  bimanual_v1/            # 主线实验汇总报告（SUMMARY.md）与审计图（plots/）
-  e1_lead/                # Legacy V1：Precision Lead 扫描与混杂排查归档
-
-third_party/
-  act/                    # vendored ACT + ALOHA MuJoCo 环境（含高/低增益 XML）
-  kin_seg/                # 运动学分段 baseline（内存打标）
-
-tsr/                      # [归档/工具] Legacy TSR V1（object_pipeline & fk_keypoints 被主线复用）
-adapters/                 # [归档] Legacy V1 keep_idx -> ACT regrid 适配器
-sim_tools/                # [归档] Legacy V1 物体位姿跟踪脚本
-configs/                  # 任务交互图与默认超参配置
-docs/
-  BIMANUAL_ASYNC.md       # 双臂异步方向完整命令手册
-  ROADMAP.md              # 当前阶段与下一步路线图
-  SETUP_LAB.md            # 环境部署与集群复现说明
-  LEGACY_TSR_V1.md        # Legacy V1 设计细节与实验复盘归档（原 1.md）
-```
-
----
-
-## 快速开始（主线复现）
-
-详细运行参数与 Option 1 训练指令见 [docs/BIMANUAL_ASYNC.md](docs/BIMANUAL_ASYNC.md)，环境配置见 [docs/SETUP_LAB.md](docs/SETUP_LAB.md)。
+### 1. Environment & Data Linking
 
 ```bash
 conda env create -f environment.yml && conda activate tsresample
 export PYTHONPATH="$PWD:$PWD/third_party:$PWD/third_party/act"
 export MUJOCO_GL=egl
 
-bash scripts/link_data.sh /path/to/aloha/data   # 软链数据集到 data/（只读不入库）
+bash scripts/link_data.sh /path/to/aloha/data   # symlinks datasets under data/ (read-only)
+```
 
-# 1. 双臂异步诊断 + 分臂熵拆解
-python -u scripts/bimanual/run_v1_diagnostics.py --num_rollouts 20 --num_entropy_eps 50
+### 2. Re-run Audits & Showcase Figures (Offline / Fast)
 
-# 2. 因果屏障并行重排 + MuJoCo 物理回放校验（v2.4 持物安全版）
-python -u scripts/bimanual/run_v2_parallel_replay.py --max_episodes 50 --high_gain
+```bash
+# Stage 2: Stationary-arm hijacking & equal-PreEndLen control ablation (requires cached entropy npz)
+python -u scripts/bimanual/run_stage2_audit.py
 
-# 3. 50 条逐臂熵反稀释标签构建与审计出图
-python -u scripts/bimanual/build_per_arm_labels.py --num_episodes 50
+# Regenerate Figures 1-3 in experiments/bimanual_v1/plots/ and docs/assets/
+python -u scripts/bimanual/make_showcase_figures.py
+```
+
+### 3. Frozen Closed-Loop Evaluation (`policy_last.ckpt`, `N=100`, `float64`)
+
+```bash
+python -u scripts/bimanual/eval_bimanual_ckpt.py \
+  --ckpt_dir data/baseline_speedup_ckpt \
+  --eval_config configs/bimanual_eval_config.json \
+  --num_rollouts 100 --seed 1000
+```
+
+### 4. Controlled 3-Seed Training & Paired Evaluation Matrix
+
+```bash
+CONDA_ENV=tsr \
+DATASET_DIR=/path/to/sim_insertion_human \
+SCHEMES="orig perarm_active_gated" \
+SEEDS="0 1 2" \
+  bash scripts/bimanual/run_stage3_matrix.sh
 ```
 
 ---
 
-## 历史归档：Legacy TSR V1（单时钟交互几何重采样）
+## Repository Structure
 
-- 早期基于交互图（`free / contact / event`）的连续重采样基线与 Lead 扫描工具完整保留在 `tsr/`、`adapters/`、`scripts/` 与 `experiments/e1_lead/`。
-- 关于 Legacy V1 为何在 `regrid` 协议下掉点（观测饥饿、步长切换率飙升、提前 `weld` 锁死）以及转向双臂异步的完整复盘，见 [docs/LEGACY_TSR_V1.md](docs/LEGACY_TSR_V1.md) 与 [experiments/EXPERIMENT_LOG.md](experiments/EXPERIMENT_LOG.md)。
+```text
+bimanual/                         # Core bimanual asynchrony & evaluation modules
+  metrics.py                      #   Arm motion masks, single-arm serial share, grasp detection
+  eval_rollout_async.py           #   Bit-exact float64 evaluator (insertion & transfer_cube)
+  per_arm_entropy.py              #   14-DoF KDE action entropy decomposed into (H_L, H_R)
+  parallel_reschedule.py          #   Causal-barrier idle excision & MuJoCo physics replay
+configs/
+  bimanual_eval_config.json       #   Frozen Stage 1 evaluation protocol (policy_last, N=100)
+scripts/bimanual/                 # Reproducible audit, label, train, eval & plotting entrypoints
+  run_stage2_audit.py             #   Equal-PreEndLen offline control & HDBSCAN audit
+  make_showcase_figures.py        #   Generates Figs 1-3 (300 DPI)
+  run_stage3_matrix.sh            #   3-seed controlled training + N=100 paired eval runner
+experiments/
+  bimanual_v1/SUMMARY.md          #   Mainline empirical summary
+  bimanual_v1/stage1_eval_audit.md
+  bimanual_v1/stage2_entropy_audit.md
+  e1_lead/kin_seg_SUMMARY.md      #   Stage 0 Kin-seg + Precision Lead findings
+docs/
+  index.html                      #   GitHub Pages / printable-PDF research showcase
+  README_ZH.md                    #   Chinese documentation mirror
+  ROADMAP.md                      #   Milestones & next research direction
+third_party/                      # Vendored ACT, DemoSpeedup, and kin_seg baselines
+tsr/ & adapters/                  # Archived Legacy TSR V1 interaction-graph pipeline
+```
 
 ---
 
-## 引用与致谢
+## Next Research Direction (Beyond Scalar Clocks)
 
-若使用本仓库中的 ALOHA 仿真环境或 DemoSpeedup / ACT 基线代码，请同时引用原论文与官方仓库。第三方组件许可证与说明见 [NOTICE.md](NOTICE.md) 和 [third_party/VENDOR.md](third_party/VENDOR.md)。
+Our controlled negative results cleanly establish that **two structural walls block scalar-clock fixes on single top-view demonstrations**:
+1. **Data-level offline alignment (`v2.4`)**: Right-aligning `t=0` violates Markovian single-frame policy assumptions (`std(L): 15.3 -> 23.7` frames), while MuJoCo re-rendering discards `26%` of demos and cannot transfer to real robots.
+2. **Label-level scalar re-weighting (`perarm_active_gated`)**: Any re-allocation on a single shared speed $s(t) \in \{2,4\}$ is zero-sum—protecting single-arm grasps steals precision frames from two-arm insertion.
+
+**Next step**: Move to **policy-level decoupled dual clocks $(s_L(t), s_R(t))$** with **dual wrist-camera observability** (so asynchronous arm progress does not create third-person out-of-distribution composite images) and cross-arm coupling only across synchronized interaction phases.
+
+---
+
+## Citation & Acknowledgments
+
+Built upon [ACT](third_party/act/) and [DemoSpeedup](NOTICE.md). See [NOTICE.md](NOTICE.md) and [third_party/VENDOR.md](third_party/VENDOR.md) for third-party licenses.

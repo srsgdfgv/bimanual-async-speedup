@@ -76,4 +76,25 @@
 | `ckpt_bimanual_union_s0`（`labels_hdbscan_union`） | `policy_best` (val `0.0739 @ ep2837`) | **34.0% (17/50)** | 70.0% | 76.0% | 369.5 | 205.9 (4.12s) | 33.1% / **41.8%** | 1.04s |
 | `ckpt_bimanual_union_s0`（`labels_hdbscan_union`） | `policy_last` | 16.0% (8/50) | 70.0% | 86.0% | 475.3 | 238.8 (4.78s) | 35.3% / 33.3% | 1.01s |
 
-- **关键结论（并集预算膨胀瓶颈）**：`labels_hdbscan_union` 凭借更充分的抓握与插孔精密覆盖（75.0%/81.6%/84.5%），在 `policy_best` 上将成功率提升至 **34.0%**（对照同评测器下基线 best `16.0%` / last `22.0%`）；但代价是 Precision 预算从 `60.3%` 膨胀至 **`75.5%`**，平均成功时长相应变慢（`4.12s` vs `3.12s/3.73s`）。下一步需跑严格守恒 Precision 预算的 **`labels_budget_matched`**（`60.3%` 精密占比，切换率 `0.0128`）闭环对照，剥离预算膨胀影响。
+- **关键结论（并集预算膨胀瓶颈）**：`labels_hdbscan_union` 凭借更充分的抓握与插孔精密覆盖（75.0%/81.6%/84.5%），在 `policy_best` 上将成功率提升至 **34.0%**（对照同评测器下基线 best `16.0%` / last `22.0%`）；但代价是 Precision 预算从 `60.3%` 膨胀至 **`75.5%`**，平均成功时长相应变慢（`4.12s` vs `3.12s/3.73s`），且同次训练 `policy_last` 掉回 `16.0%`。
+
+---
+
+## 6. Stage 1 口径审计、Stage 2 静止臂劫持暴露与 Stage 3 受控 3-Seed 闭环（2026-12-10 定稿）
+
+详见 [stage1_eval_audit.md](stage1_eval_audit.md) 与 [stage2_entropy_audit.md](stage2_entropy_audit.md)，以及汇总图 [fig1_stage_funnel_and_controlled_eval.png](plots/fig1_stage_funnel_and_controlled_eval.png) / [fig2_entropy_regime_and_budget_audit.png](plots/fig2_entropy_regime_and_budget_audit.png)：
+
+1. **Stage 1 口径审计（位级修复 + 冻结 `policy_last.ckpt` + `N=100`）**：
+   - 精确定位旧版 `eval_rollout_async.py` 中 `temporal_agg` 权重 `.float()`（`float32` vs 原版 `float64`）产生 `4.324e-8` 初始微差并经 MuJoCo 接触动力学放大至 `1.024e-1`。修复后本地 `N=10` 达成 **10/10 位级一致**（`Mean return = 379.2`）。
+   - `baseline_speedup_ckpt` 在 3 个 eval seed（`1000/2000/3000`，各 `N=100`）上取得 **`24% / 23% / 20% = 22.3% ± 1.7%`**（`3.35s`）；`orig_s0` 同权重 `N=100` 拆分显示前 50 条 **`34.0%`** vs 后 50 条 **`20.0%`**（证明 `N=50` 存在 14pp 抽样波动）。
+2. **Stage 2 静止臂低熵劫持与严格等有效预算（`PreEndLen = 164.5`）**：
+   - 全量 25,000 帧统计显示单臂静止时该臂 `P(z < 0)` 达 **`85.3%–86.5%`**（双臂静止 **`92.3%–100.0%`**），原版 `labels_orig` 有 **`48.4%`** 精密预算耗在两臂静止帧上，朴素 `min(z_L, z_R)` 会被静止臂劫持。
+   - 在 `[0, t_end)` 内严格匹配等有效压缩步长（`PreEndLen = 164.5`）时，用长静止门控（`run >= 10`）构建的 `perarm_active_gated` 将 `L_grasp` 提升到 `75.6%`、`BothMov` 提升到 `55.5%`，但零和式地从 `Insertion` 抽走了 `-8.9pp`（`64.1% -> 55.2%`）。
+3. **Stage 3 受控 3-Seed × `N=100` 闭环对照（`policy_last.ckpt`，15,000 updates）**：
+
+| 方案（同超参 `chunk=25`, `high_gain`, 配对 `N=100`） | `seed=0` | `seed=1` | `seed=2` | **均值 ± Std** | 成功时长 (s0 / s1 / s2) |
+|---|---:|---:|---:|---:|---|
+| **`orig`**（14-DoF DemoSpeedup `/labels`） | **27.0%** | **25.0%** | **26.0%** | **`26.0% ± 0.8%`** | `3.47s / 3.24s / 3.23s` (**`3.31s`**) |
+| **`perarm_active_gated`**（7-DoF 活跃门控，等 `PreEndLen`） | 24.0% | 24.0% | 20.0% | **`22.7% ± 1.9%`** | `3.22s / 3.25s / 4.00s` (`3.49s`) |
+
+- **最终方法论结论**：在单一全局标量时钟 $s(t) \in \{2,4\}$ 约束下，任何等有效预算重打标都是零和博弈——把精密帧挪给单臂抓握会削弱双臂精细插孔覆盖（`-3.3pp`，3/3 seed 负收益）。真正突破瓶颈需跳出全局标量时钟，转向**策略层分臂独立异步时钟 $(s_L(t), s_R(t))$ 与双腕部相机局部观测解耦**。

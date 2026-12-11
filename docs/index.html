@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bimanual Asynchronous Temporal Resampling — Empirical Research Showcase</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #2a9d8f;
+      --blue: #4c78a8;
+      --orange: #f58518;
+      --red: #e45756;
+      --max-w: 1080px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.62;
+      font-size: 15.5px;
+    }
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.88em;
+    }
+    code {
+      background: #f1f5f9;
+      padding: 0.14em 0.36em;
+      border-radius: 4px;
+      color: #1e293b;
+    }
+    pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 14px 16px;
+      border-radius: 8px;
+      overflow-x: auto;
+      line-height: 1.48;
+      margin: 12px 0;
+    }
+
+    /* Sticky Top Nav */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 0.96rem;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+    .nav-links {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      align-items: center;
+      font-size: 0.9rem;
+    }
+    .nav-links a { color: var(--muted); font-weight: 500; }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .btn:hover { background: #eef2f6; text-decoration: none; }
+    .btn-primary {
+      background: var(--text);
+      color: #fff;
+      border-color: var(--text);
+    }
+    .btn-primary:hover { background: #1e293b; }
+
+    /* Container & Header */
+    .container {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+    .hero {
+      text-align: center;
+      padding: 22px 8px 26px;
+      border-bottom: 1px solid var(--border);
+    }
+    .eyebrow {
+      display: inline-block;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      background: #f0faf8;
+      border: 1px solid #ccebe6;
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    h1 {
+      font-size: 1.95rem;
+      line-height: 1.24;
+      margin: 0 auto 12px;
+      max-width: 860px;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      max-width: 780px;
+      margin: 0 auto 18px;
+      color: var(--muted);
+      font-size: 1.02rem;
+    }
+    .hero-actions {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* Metric Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin: 24px 0 32px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi-val {
+      font-size: 1.42rem;
+      font-weight: 800;
+      color: var(--text);
+      letter-spacing: -0.02em;
+    }
+    .kpi-lbl {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .kpi-sub {
+      font-size: 0.78rem;
+      color: #64748b;
+      margin-top: 4px;
+    }
+
+    /* Sections */
+    section {
+      margin-top: 38px;
+      scroll-margin-top: 66px;
+    }
+    h2 {
+      font-size: 1.35rem;
+      margin: 0 0 12px;
+      padding-bottom: 6px;
+      border-bottom: 2px solid var(--surface);
+      letter-spacing: -0.01em;
+    }
+    h3 {
+      font-size: 1.06rem;
+      margin: 20px 0 8px;
+      color: var(--text);
+    }
+
+    /* Callouts & Two-column cards */
+    .callout {
+      background: var(--surface);
+      border-left: 4px solid var(--accent);
+      padding: 13px 16px;
+      border-radius: 0 8px 8px 0;
+      margin: 14px 0;
+    }
+    .callout-warn {
+      border-left-color: var(--orange);
+      background: #fffaf3;
+    }
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+      margin: 14px 0;
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      background: #fff;
+    }
+    .card h3 { margin-top: 0; }
+
+    /* Figures */
+    figure {
+      margin: 20px 0 26px;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fff;
+      break-inside: avoid;
+    }
+    figure img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+    }
+    figcaption {
+      margin-top: 10px;
+      font-size: 0.88rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    figcaption strong { color: var(--text); }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      margin: 12px 0 22px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      break-inside: avoid;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.89rem;
+    }
+    th, td {
+      padding: 9px 11px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      white-space: nowrap;
+    }
+    th {
+      background: var(--surface);
+      font-weight: 700;
+      color: var(--text);
+    }
+    tr:last-child td { border-bottom: none; }
+    td.num, th.num { text-align: right; }
+    .tag {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .tag-good { background: #e6f6f3; color: #155e55; }
+    .tag-neutral { background: #eef2f6; color: #334155; }
+    .tag-neg { background: #fdecec; color: #991b1b; }
+
+    footer {
+      margin-top: 48px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    @media (max-width: 820px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .two-col { grid-template-columns: 1fr; }
+    }
+    @media print {
+      .topbar, .no-print { display: none !important; }
+      body { font-size: 11pt; }
+      .container { padding: 0; max-width: 100%; }
+      .hero { padding-top: 0; }
+      figure, .card, .table-wrap, .callout { break-inside: avoid; page-break-inside: avoid; }
+      section { margin-top: 20px; }
+      a { color: inherit; text-decoration: none; }
+    }
+  </style>
+</head>
+<body>
+
+<header class="topbar no-print">
+  <div class="topbar-inner">
+    <div class="brand">Bimanual Async Temporal Resampling</div>
+    <nav class="nav-links">
+      <a href="#overview">Overview</a>
+      <a href="#figures">Key Figures</a>
+      <a href="#tables">Controlled Tables</a>
+      <a href="#audits">Audits &amp; Root Causes</a>
+      <a href="#reproduce">Reproduce</a>
+      <button class="btn btn-primary" onclick="window.print()">Print / Export PDF</button>
+    </nav>
+  </div>
+</header>
+
+<main class="container">
+  <div class="hero">
+    <div class="eyebrow">Embodied AI · Bimanual Imitation Learning · Empirical Study</div>
+    <h1>Bimanual Asynchronous Temporal Resampling &amp; Scalar-Clock Bottleneck Analysis</h1>
+    <p class="subtitle">
+      A controlled empirical investigation on ALOHA human teleoperation (<code>sim_insertion_human</code> &amp; <code>sim_transfer_cube_human</code>):
+      quantifying cognitive seriality, recovering training-free speedup via Precision Lead, isolating bit-exact evaluation noise,
+      and exposing why scalar-clock re-labeling hits a zero-sum ceiling.
+    </p>
+    <div class="hero-actions no-print">
+      <a class="btn btn-primary" href="https://github.com/srsgdfgv/bimanual-async-speedup" target="_blank" rel="noopener">GitHub Repository</a>
+      <a class="btn" href="#figures">Inspect Figures</a>
+      <a class="btn" href="#tables">Controlled Results</a>
+      <a class="btn" href="https://github.com/srsgdfgv/bimanual-async-speedup/blob/main/docs/README_ZH.md" target="_blank" rel="noopener">中文说明</a>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-val">52.6% (6.1×)</div>
+      <div class="kpi-lbl">Single-Arm Serial Share</div>
+      <div class="kpi-sub">Human vs. 8.6% scripted insertion; 20–25× higher phase std</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-val">16% → 28%</div>
+      <div class="kpi-lbl">Kin + Precision Lead (N*=40)</div>
+      <div class="kpi-sub">Training-free speedup beats 20% Full ACT at 2× speed (3.64s)</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-val">48.4% Waste</div>
+      <div class="kpi-lbl">Idle Frames in Orig Precision</div>
+      <div class="kpi-sub">Stationary arms exhibit 85.3%–100.0% low-entropy (z &lt; 0)</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-val">26.0% vs 22.7%</div>
+      <div class="kpi-lbl">3-Seed × N=100 Controlled Eval</div>
+      <div class="kpi-sub">Strict equal PreEndLen=164.5 exposes scalar-clock zero-sum trade-off</div>
+    </div>
+  </div>
+
+  <section id="overview">
+    <h2>1. Research Overview &amp; Core Findings</h2>
+    <p>
+      Existing trajectory speedup methods for imitation learning (DemoSpeedup, SAIL, ESPADA, SpeedTuning) assume a
+      <strong>single global scalar speed factor $s(t)$</strong> shared across the entire robot. On bimanual human teleoperation,
+      this work systematically tests three hypotheses—and reports both validated gains and rigorously isolated negative results:
+    </p>
+    <div class="two-col">
+      <div class="card">
+        <h3>What Works &amp; What We Validated</h3>
+        <ul>
+          <li><strong>Precision Lead (Stage 0)</strong>: Shifting kinematic precision segments earlier by $N^*=40$ frames (<code>0.8s</code>) prevents approach overshoot at contact-rich insertion, lifting training-free kinematic speedup from <code>16%</code> to <strong><code>28%</code></strong> (<code>3.64s</code> vs. Full ACT <code>20% / 7.17s</code>).</li>
+          <li><strong>Bit-Exact Eval Audit (Stage 1)</strong>: Pinpointed a <code>float32</code> cast in <code>temporal_agg</code> (<code>4.32e-8</code> delta at <code>t=0</code> → <code>1.02e-1</code> via chaotic contact), restored <strong>10/10 exact trajectory parity</strong> with <code>float64</code>, and replaced noisy <code>N=50</code> checks with frozen <strong><code>policy_last.ckpt</code> + <code>N=100</code> paired rollouts</strong>.</li>
+          <li><strong>Physics-Safe Parallel Replay (Stage 2b)</strong>: Decoupling empty-hand (<code>0.02 rad</code>) vs. carry-state (<code>0.005 rad</code>) drift limits raised MuJoCo replay retention to <strong><code>84.1% (37/44)</code></strong>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Structural Bottlenecks Isolated</h3>
+        <ul>
+          <li><strong>Offline Right-Alignment Trap</strong>: 77.5% of excised static frames in <code>v2.4</code> occurred post-insertion (only <code>20.5</code> frames saved pre-barrier), while padding <code>t=0</code> infected the left arm's timing variance (<code>15.3 → 23.7</code> frames), lowering paired ACT from <code>18%</code> to <code>14%</code>.</li>
+          <li><strong>Stationary-Arm Low-Entropy Hijacking</strong>: Across 25,000 frames, stationary arms enter low-entropy <code>85.3%–100.0%</code> of the time, wasting <code>48.4%</code> of DemoSpeedup's precision budget on idle frames and hijacking naive <code>min(z_L, z_R)</code>.</li>
+          <li><strong>Zero-Sum Scalar-Clock Ceiling</strong>: Under strict equal effective pre-end length (<code>PreEndLen = 164.5</code>) across 3 seeds × <code>N=100</code>, shifting scalar precision to single-arm grasps (<code>48.4% → 75.6%</code>) stole <code>-8.9pp</code> from <code>Insertion</code>, dropping success from <code>26.0% ± 0.8%</code> to <code>22.7% ± 1.9%</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="figures">
+    <h2>2. Key Diagnostic &amp; Benchmark Figures</h2>
+
+    <figure>
+      <img src="./assets/fig1_stage_funnel_and_controlled_eval.png" alt="Figure 1: Stage Funnel and Controlled 3-Seed Evaluation" />
+      <figcaption>
+        <strong>Figure 1 — Task Stage Funnel &amp; Controlled 3-Seed × N=100 Evaluation.</strong>
+        <em>(a)</em> Stage funnel on <code>sim_insertion_human</code> (<code>N=50</code>) pinpoints the <code>3 → 4</code> insertion bottleneck and Precision Lead (<code>N*=40</code>) recovery (<code>16% → 28%</code>, <code>3.64s</code>).
+        <em>(b)</em> Frozen <code>policy_last.ckpt</code> evaluation (<code>N=100</code> paired initial poses): 3 training seeds of <code>orig</code> (<code>26.0% ± 0.8%</code>, <code>3.31s</code>) vs. <code>perarm_active_gated</code> (<code>22.7% ± 1.9%</code>, <code>3.49s</code>), alongside 3 eval seeds of <code>baseline_ckpt</code> (<code>22.3% ± 1.7%</code>). Dashed/dotted lines show the <code>orig_s0</code> <code>N=50</code> split (<code>34.0%</code> vs. <code>20.0%</code>).
+      </figcaption>
+    </figure>
+
+    <figure>
+      <img src="./assets/fig2_entropy_regime_and_budget_audit.png" alt="Figure 2: Stationary-Arm Low-Entropy Hijacking and Equal-Budget Allocation" />
+      <figcaption>
+        <strong>Figure 2 — Stationary-Arm Low-Entropy Hijacking &amp; Strict Equal-Budget Allocation (50 Demos / 25,000 Frames).</strong>
+        <em>(a)</em> Low-entropy fraction <code>P(z &lt; 0)</code> across physical motion regimes: stationary arms score <code>85.3%–100.0%</code> low entropy, causing naive <code>min(z_L, z_R)</code> to select the idle arm and upstream <code>orig</code> to spend <code>48.4%</code> of precision budget on idle frames.
+        <em>(b)</em> Under strict equal pre-end compressed length (<code>PreEndLen = 164.5</code>), protecting single-arm grasps on one shared scalar clock necessarily reduces <code>Insertion</code> coverage (<code>64.1% → 55.2%</code>).
+      </figcaption>
+    </figure>
+
+    <figure>
+      <img src="./assets/fig3_bimanual_diag_and_replay.png" alt="Figure 3: Human vs Scripted Bimanual Asynchrony and Causal-Barrier Replay" />
+      <figcaption>
+        <strong>Figure 3 — Bimanual Teleoperation Asynchrony &amp; Causal-Barrier Parallel Replay (<code>v2.0 → v2.4</code>).</strong>
+        <em>(a)</em> Human demonstrations spend <code>52.6%–56.9%</code> of active time in single-arm serial motion (vs. <code>8.6%</code> in scripted insertion) with <code>20–25×</code> higher grasp-phase standard deviation.
+        <em>(b)</em> Decoupling empty-hand (<code>0.02 rad</code>) vs. object-carrying (<code>0.005 rad</code>) drift thresholds boosts MuJoCo replay retention to <code>84.1% (37/44)</code>.
+      </figcaption>
+    </figure>
+
+    <figure>
+      <img src="./assets/per_arm_entropy_dilution_case.png" alt="Per-Arm Entropy Dilution Case Study" />
+      <figcaption>
+        <strong>Figure 4 — Episode-Level Entropy Dilution Case Study.</strong>
+        Joint 14-DoF action entropy dilutes fine left-arm grasping when the right arm is simultaneously undergoing high-variance free transport.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section id="tables">
+    <h2>3. Controlled Benchmark Tables</h2>
+
+    <h3>Table A — Stage 0: Task Stage Funnel &amp; Precision Lead (<code>sim_insertion_human</code>, <code>N=50</code>, <code>seed=0</code>)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Group</th>
+            <th>Label Source</th>
+            <th>Gripper Gain</th>
+            <th class="num">&gt;=1</th>
+            <th class="num">&gt;=2</th>
+            <th class="num">&gt;=3</th>
+            <th class="num">&gt;=4 (Success)</th>
+            <th class="num">Avg Success Time</th>
+            <th class="num">Mean Return</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>A</strong> Full Baseline</td>
+            <td>None (1× full trajectory)</td>
+            <td>normal</td>
+            <td class="num">82%</td>
+            <td class="num">62%</td>
+            <td class="num">52%</td>
+            <td class="num"><strong>20%</strong> (10/50)</td>
+            <td class="num">7.17s (358.4f)</td>
+            <td class="num">281</td>
+          </tr>
+          <tr>
+            <td><strong>D</strong> Kin (No Lead)</td>
+            <td>Kinematic GMM</td>
+            <td>high</td>
+            <td class="num">86%</td>
+            <td class="num">76%</td>
+            <td class="num">72%</td>
+            <td class="num"><strong>16%</strong> (8/50)</td>
+            <td class="num">3.85s (192.5f)</td>
+            <td class="num">597</td>
+          </tr>
+          <tr>
+            <td><strong>E</strong> Kin + Lead40</td>
+            <td>Kinematic + <code>-40f</code> onset</td>
+            <td>high</td>
+            <td class="num">90%</td>
+            <td class="num">76%</td>
+            <td class="num">68%</td>
+            <td class="num"><span class="tag tag-good">28% (14/50)</span></td>
+            <td class="num"><strong>3.64s</strong> (182.2f)</td>
+            <td class="num">482</td>
+          </tr>
+          <tr>
+            <td><strong>B</strong> DemoSpeedup</td>
+            <td>Proxy ACT 14D entropy</td>
+            <td>high</td>
+            <td class="num">90%</td>
+            <td class="num">86%</td>
+            <td class="num">72%</td>
+            <td class="num"><strong>34%</strong> (17/50)</td>
+            <td class="num"><strong>3.49s</strong> (174.5f)</td>
+            <td class="num">422</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Table B — Stage 2: Strict Equal-Effective-Budget Audit (<code>50</code> Demos, <code>PreEndLen = 164.5</code>)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Labeling Scheme</th>
+            <th class="num">PreEndLen</th>
+            <th class="num">L_grasp</th>
+            <th class="num">R_grasp</th>
+            <th class="num">Insertion</th>
+            <th class="num">BothMov</th>
+            <th class="num">PreIdle Waste</th>
+            <th class="num">SwitchRate</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>labels_orig</code> (14D HDBSCAN)</td>
+            <td class="num">164.5</td>
+            <td class="num">48.4%</td>
+            <td class="num">56.2%</td>
+            <td class="num"><strong>64.1%</strong></td>
+            <td class="num">25.9%</td>
+            <td class="num">84.4%</td>
+            <td class="num">0.0420</td>
+          </tr>
+          <tr>
+            <td><code>naive_min</code> (<code>min(z_L, z_R)</code>)</td>
+            <td class="num">164.5</td>
+            <td class="num">48.8%</td>
+            <td class="num">63.8%</td>
+            <td class="num">61.1%</td>
+            <td class="num">18.6%</td>
+            <td class="num">88.6%</td>
+            <td class="num">0.0149</td>
+          </tr>
+          <tr>
+            <td><code>motion_only</code> (no entropy)</td>
+            <td class="num">164.5</td>
+            <td class="num">89.1%</td>
+            <td class="num">79.7%</td>
+            <td class="num">36.7%</td>
+            <td class="num">61.4%</td>
+            <td class="num">3.4%</td>
+            <td class="num">0.0179</td>
+          </tr>
+          <tr>
+            <td><code>global_idle_gated</code> (14D + run&ge;10 gate)</td>
+            <td class="num">164.5</td>
+            <td class="num">68.2%</td>
+            <td class="num">73.6%</td>
+            <td class="num">51.4%</td>
+            <td class="num">42.7%</td>
+            <td class="num">25.7%</td>
+            <td class="num">0.0243</td>
+          </tr>
+          <tr>
+            <td><code>perarm_active_gated</code> (7D + run&ge;10 gate)</td>
+            <td class="num">164.5</td>
+            <td class="num"><strong>75.6%</strong></td>
+            <td class="num">64.5%</td>
+            <td class="num">55.2%</td>
+            <td class="num"><strong>55.5%</strong></td>
+            <td class="num">22.5%</td>
+            <td class="num">0.0279</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Table C — Stage 3: Controlled 3-Seed × <code>N=100</code> Evaluation (<code>policy_last.ckpt</code>)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Scheme (15,000 updates, chunk=25, high_gain, paired BOX_POSE)</th>
+            <th class="num">seed=0</th>
+            <th class="num">seed=1</th>
+            <th class="num">seed=2</th>
+            <th class="num">Mean ± Std</th>
+            <th class="num">Success Duration (s0 / s1 / s2)</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>orig</code> (14D DemoSpeedup <code>/labels</code>)</td>
+            <td class="num">27.0%</td>
+            <td class="num">25.0%</td>
+            <td class="num">26.0%</td>
+            <td class="num"><span class="tag tag-good">26.0% ± 0.8%</span></td>
+            <td class="num">3.47s / 3.24s / 3.23s (<strong>3.31s</strong>)</td>
+            <td><span class="tag tag-neutral">Baseline</span></td>
+          </tr>
+          <tr>
+            <td><code>perarm_active_gated</code> (7D, equal <code>PreEndLen</code>)</td>
+            <td class="num">24.0%</td>
+            <td class="num">24.0%</td>
+            <td class="num">20.0%</td>
+            <td class="num"><span class="tag tag-neg">22.7% ± 1.9%</span></td>
+            <td class="num">3.22s / 3.25s / 4.00s (3.49s)</td>
+            <td><span class="tag tag-neg">-3.3pp (3/3 seeds)</span></td>
+          </tr>
+          <tr>
+            <td><code>baseline_speedup_ckpt</code> (3 eval seeds: 1000/2000/3000)</td>
+            <td class="num">24.0%</td>
+            <td class="num">23.0%</td>
+            <td class="num">20.0%</td>
+            <td class="num">22.3% ± 1.7%</td>
+            <td class="num">3.38s / 3.19s / 3.47s (3.35s)</td>
+            <td><span class="tag tag-neutral">Eval Variance Check</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="audits">
+    <h2>4. Methodology Audits &amp; Next Research Direction</h2>
+    <div class="callout">
+      <strong>Stage 1 Numerical Audit Takeaway:</strong> Single-line <code>float32</code> vs. <code>float64</code> precision in
+      <code>temporal_agg</code> exponential weights produced a <code>4.324e-8</code> delta at <code>t=0</code> that amplified to
+      <code>1.024e-1</code> in contact-rich MuJoCo rollouts. All protocols are now locked in
+      <code>configs/bimanual_eval_config.json</code> (<code>float64</code>, <code>policy_last.ckpt</code>, <code>N=100</code> paired initial poses).
+    </div>
+    <div class="callout callout-warn">
+      <strong>Why Decoupled Dual Clocks $(s_L(t), s_R(t))$ Are Necessary:</strong>
+      Both offline trajectory re-scheduling (<code>v2.4</code>) and label-level scalar re-weighting (<code>perarm_active_gated</code>)
+      demonstrated clear structural ceilings on single top-view demonstrations. Next-stage work moves directly to
+      <strong>policy-level per-arm asynchronous chunking $(s_L, s_R)$ with dual wrist-camera observability</strong>, avoiding both
+      zero-sum scalar budget trade-offs and third-person visual out-of-distribution drift.
+    </div>
+  </section>
+
+  <section id="reproduce">
+    <h2>5. Reproducibility Commands</h2>
+    <pre><code>conda env create -f environment.yml &amp;&amp; conda activate tsresample
+export PYTHONPATH="$PWD:$PWD/third_party:$PWD/third_party/act"
+export MUJOCO_GL=egl
+
+# 1. Stage 2 offline entropy &amp; equal-PreEndLen control audit
+python -u scripts/bimanual/run_stage2_audit.py
+
+# 2. Regenerate showcase figures (300 DPI)
+python -u scripts/bimanual/make_showcase_figures.py
+
+# 3. Frozen policy_last.ckpt paired evaluation (N=100, float64)
+python -u scripts/bimanual/eval_bimanual_ckpt.py \
+  --ckpt_dir data/baseline_speedup_ckpt \
+  --eval_config configs/bimanual_eval_config.json \
+  --num_rollouts 100 --seed 1000
+
+# 4. Controlled 3-seed training + paired evaluation matrix
+CONDA_ENV=tsr DATASET_DIR=/path/to/sim_insertion_human \
+  SCHEMES="orig perarm_active_gated" SEEDS="0 1 2" \
+  bash scripts/bimanual/run_stage3_matrix.sh</code></pre>
+  </section>
+
+  <footer>
+    <span>Bimanual Asynchronous Temporal Resampling · Built on ACT &amp; DemoSpeedup</span>
+    <span>Source &amp; full logs: <a href="https://github.com/srsgdfgv/bimanual-async-speedup" target="_blank" rel="noopener">github.com/srsgdfgv/bimanual-async-speedup</a></span>
+  </footer>
+</main>
+
+</body>
+</html>
