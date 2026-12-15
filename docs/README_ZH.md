@@ -24,7 +24,7 @@
 | **37 对配对 ACT 对照** | `orig_matched` vs `async_s1`（1×） | 同动率升 `40.1%→48.2%`，但 70.9/91.5 帧为末尾无效裁剪且右对齐传染左手方差（`18% vs 14%`） | [SUMMARY.md](../experiments/bimanual_v1/SUMMARY.md) |
 | **Stage 1 评测口径审计** | 同 ckpt/同 pose0 逐因子隔离 + 3-eval-seed (`N=100`) | 定位 `float32` vs `float64` 权重微差（`4.3e-8`）经 MuJoCo 放大分叉；修复后 10/10 精确复现（`379.2`）；冻结 `policy_last.ckpt` | [stage1_eval_audit.md](../experiments/bimanual_v1/stage1_eval_audit.md) |
 | **Stage 2 分臂熵审计** | 50 条（25,000 帧）物理区间拆解 | 暴露“静止臂低熵劫持”（`85–100% < 0`）与 `48.4%` 静止预算浪费；确立 `PreEndLen=164.5` 等有效预算基准 | [stage2_entropy_audit.md](../experiments/bimanual_v1/stage2_entropy_audit.md) |
-| **Stage 3 受控 3-Seed 闭环** | `policy_last.ckpt` · `N=100` · 15,000 updates | `orig` **`26.0% ± 0.8%` (3.31s)** vs `perarm_active_gated` **`22.7% ± 1.9%` (3.49s)**，实证全局标量时钟零和天花板 | [SUMMARY.md](../experiments/bimanual_v1/SUMMARY.md) |
+| **Stage 3 受控 3-Seed 全量矩阵** | `policy_last.ckpt` · `N=100` · `ddof=1` · 双任务 | `insertion`：`orig 26.0%±1.0%` vs `perarm 22.7%±2.3%` vs `Kin+Lead40 23.3%±9.1%`；跨任务 `transfer_cube`：`Kin0 52.3%±19.6%`、`perarm 48.7%±14.6%`（`3.13s`）超越 `orig 36.3%±4.9%` | [stage3_full_3seed_results.md](../experiments/bimanual_v1/stage3_full_3seed_results.md) |
 
 ---
 

@@ -17,7 +17,7 @@ This repository provides a reproducible, end-to-end empirical investigation buil
 1. **Human Teleoperation Asynchrony (4 ALOHA Datasets, 50 Demos Each)**: Human demonstrations exhibit **52.6%** single-arm serial activity on `sim_insertion_human` (**6.1×** higher than scripted `8.6%`), a **2.16s** mean inter-arm grasp gap, and **20–25×** higher cross-demo grasp-phase standard deviation (`63.3 / 27.9` vs `2.5 / 1.4` frames).
 2. **Training-Free Kinematic Speedup + Precision Lead (Stage 0)**: Pure kinematic acceleration fails at the `3 -> 4` insertion bottleneck (`16%` vs `20%` Full ACT due to approach overshoot). Shifting precision onsets earlier by $N^* = 40$ frames (`0.8s`) recovers performance to **`28%`** (`+12pp`) while cutting execution time nearly in half (`7.17s -> 3.64s`) without training any proxy policy.
 3. **Bit-Exact Evaluator Audit & Statistical Power (Stage 1)**: Isolated why an earlier evaluator diverged (`34%` vs `22%`): a `float32` cast on `temporal_agg` weights (vs `float64` in upstream ACT) injected a `4.32e-8` initial delta that grew to `1.02e-1` via chaotic MuJoCo contact dynamics, compounded by `N=50` sampling noise (`orig_s0` split: **`34.0%`** on first 50 vs **`20.0%`** on second 50). Fixing `float64` restored **10/10 bit-exact trajectory parity** (`mean return = 379.2`), and we froze **`policy_last.ckpt` + `N=100` paired rollouts** ([bimanual_eval_config.json](configs/bimanual_eval_config.json)).
-4. **Idle-Arm Low-Entropy Hijacking & Zero-Sum Scalar-Clock Ceiling (Stages 2–3)**: Decomposing 14-DoF action entropy into $(H_L, H_R)$ over 25,000 frames revealed that **stationary arms exhibit `85.3%–100.0%` low-entropy (`z < 0`)**, causing upstream DemoSpeedup to spend **`48.4%`** of its precision budget on idle frames. Under **strict equal effective pre-end length (`PreEndLen = 164.5`)** and **3-seed × N=100 controlled training (`15,000` updates)**, reallocating scalar precision frames toward single-arm grasps (`48.4% -> 75.6%`) unavoidably stole **`-8.9pp`** from `Insertion` (`64.1% -> 55.2%`), dropping closed-loop `policy_last.ckpt` success from **`26.0% ± 0.8%` (`3.31s`)** (`orig`) to **`22.7% ± 1.9%` (`3.49s`)** (`perarm_active_gated`)—cleanly falsifying scalar-clock re-labeling and motivating decoupled policy-level clocks $(s_L, s_R)$.
+4. **Idle-Arm Low-Entropy Hijacking & Zero-Sum Scalar-Clock Ceiling (Stages 2–3)**: Decomposing 14-DoF action entropy into $(H_L, H_R)$ over 25,000 frames revealed that **stationary arms exhibit `85.3%–100.0%` low-entropy (`z < 0`)**, causing upstream DemoSpeedup to spend **`48.4%`** of its precision budget on idle frames. Under **strict equal effective pre-end length (`PreEndLen = 164.5`)** and **3-seed × N=100 controlled training (`15,000` updates)**, reallocating scalar precision frames toward single-arm grasps (`48.4% -> 75.6%`) unavoidably stole **`-8.9pp`** from `Insertion` (`64.1% -> 55.2%`), dropping closed-loop `policy_last.ckpt` success on `sim_insertion_human` from **`26.0% ± 1.0%` (`3.32s`)** (`orig`) to **`22.7% ± 2.3%` (`3.49s`)** (`perarm_active_gated`, `ddof=1`). Extending the full 3-seed matrix across `Full ACT` (`18.3% ± 5.1%`), `Kin + Lead40` (`23.3% ± 9.1%`), and cross-task `sim_transfer_cube_human` (`36.3% ± 4.9%` `orig` vs `52.3% ± 19.6%` `Kin No-Lead` and `48.7% ± 14.6%` `perarm_active_gated`) cleanly confirms both scalar-clock zero-sum limits and the need for policy-level decoupled clocks $(s_L, s_R)$ ([stage3_full_3seed_results.md](experiments/bimanual_v1/stage3_full_3seed_results.md)).
 
 ---
 
@@ -74,14 +74,31 @@ This repository provides a reproducible, end-to-end empirical investigation buil
 | `global_idle_gated` (14D + run≥10 idle gate) | 164.5 | 68.2% | 73.6% | 51.4% | 42.7% | 25.7% | 0.0243 |
 | `perarm_active_gated` (7D + run≥10 idle gate) | 164.5 | **75.6%** | 64.5% | 55.2% | **55.5%** | 22.5% | 0.0279 |
 
-### D. Stage 3 — Controlled 3-Seed × `N=100` Closed-Loop Evaluation (`policy_last.ckpt`)
+### D. Stage 3 — Full Controlled 3-Seed × `N=100` Matrix (`policy_last.ckpt`, `ddof=1`)
 
-> Controlled invariants: identical `ACT` (`chunk_size=25`, `hidden_dim=512`, `kl_weight=10`), identical `15,000` gradient updates (`3000` epochs × `5` batches), identical 40/10 split (`set_seed(1)`), identical paired `100` initial `BOX_POSE` rollouts (`eval_seed=1000`, `high_gain=True`).
+> Full breakdown & metrics: [experiments/bimanual_v1/stage3_full_3seed_results.md](experiments/bimanual_v1/stage3_full_3seed_results.md).  
+> Controlled invariants: identical `ACT` (`hidden_dim=512`, `kl_weight=10`, `chunk_size=50` for Full ACT and `25` for speedup), identical `15,000` gradient updates (`3000` epochs × `5` batches), identical 40/10 split (`set_seed(1)`), identical paired `100` initial `BOX_POSE` rollouts (`eval_seed=1000`, `high_gain=True`). Sample std uses `ddof=1`.
 
-| Scheme | `seed=0` | `seed=1` | `seed=2` | **Mean ± Std** | Success Duration (s0 / s1 / s2) | Verdict |
-|---|---:|---:|---:|---:|---|---|
-| **`orig`** (14D DemoSpeedup `/labels`) | **27.0%** | **25.0%** | **26.0%** | **`26.0% ± 0.8%`** | `3.47s / 3.24s / 3.23s` (**`3.31s`** avg) | Strong, low-variance baseline |
-| **`perarm_active_gated`** (7D, equal `PreEndLen`) | 24.0% | 24.0% | 20.0% | **`22.7% ± 1.9%`** | `3.22s / 3.25s / 4.00s` (`3.49s` avg) | **-3.3pp (3/3 seeds)** — falsifies scalar re-labeling |
+#### `sim_insertion_human` (Main Task, 6 Schemes × 3 Seeds × `N=100`)
+
+| Scheme | `s0` | `s1` | `s2` | **Mean ± Std (`ddof=1`)** | Avg Duration (Speedup) | Contact (`>=3`) |
+|---|---:|---:|---:|---:|---:|---:|
+| `Full ACT (chunk=25 ablation)` | 11.0% | 4.0% | 5.0% | `6.7% ± 3.8%` | `7.44s` (`0.93×`) | 36.7% |
+| `Full ACT (chunk=50)` | 17.0% | 14.0% | 24.0% | `18.3% ± 5.1%` | `6.90s` (`1.00×`) | 61.3% |
+| **`orig` (14D DemoSpeedup `/labels`)** | **27.0%** | **25.0%** | **26.0%** | **`26.0% ± 1.0%`** | **`3.32s` (`2.08×`)** | **70.0%** |
+| `Kin No-Lead (lead0)` | 23.0% | 18.0% | 20.0% | `20.3% ± 2.5%` | `3.14s` (`2.20×`) | 64.7% |
+| `Kin + Lead40` | 33.0% | 22.0% | 15.0% | `23.3% ± 9.1%` | `3.51s` (`1.97×`) | 65.3% |
+| `perarm_active_gated` (7D, equal `PreEndLen`) | 24.0% | 24.0% | 20.0% | `22.7% ± 2.3%` | `3.49s` (`1.98×`) | 65.7% |
+
+#### `sim_transfer_cube_human` (Cross-Task Validation, 5 Schemes × 3 Seeds × `N=100`)
+
+| Scheme | `s0` | `s1` | `s2` | **Mean ± Std (`ddof=1`)** | Avg Duration (Speedup) | Mean Return |
+|---|---:|---:|---:|---:|---:|---:|
+| `Full ACT (chunk=50)` | 21.0% | 36.0% | 37.0% | `31.3% ± 9.0%` | `6.29s` (`1.00×`) | 173.8 |
+| `DemoSpeedup (orig)` | 34.0% | 33.0% | 42.0% | `36.3% ± 4.9%` | `3.41s` (`1.84×`) | 92.7 |
+| **`Kin No-Lead (lead0)`** | 41.0% | 41.0% | **75.0%** | **`52.3% ± 19.6%`** | `3.31s` (`1.90×`) | 93.1 |
+| `Kin + Lead40` (direct transfer) | 38.0% | 26.0% | 55.0% | `39.7% ± 14.6%` | `3.89s` (`1.62×`) | 101.8 |
+| **`perarm_active_gated`** | **55.0%** | 32.0% | 59.0% | **`48.7% ± 14.6%`** | **`3.13s` (`2.01×`)** | 87.2 |
 
 *(Earlier `labels_hdbscan_union` exploratory run inflated precision budget `60.3% -> 75.5%` and reached `34.0%` only on `policy_best.ckpt` at `4.12s`, while scoring `16.0%` on `policy_last.ckpt` at `4.78s`.)*
 
@@ -138,16 +155,21 @@ bimanual/                         # Core bimanual asynchrony & evaluation module
   eval_rollout_async.py           #   Bit-exact float64 evaluator (insertion & transfer_cube)
   per_arm_entropy.py              #   14-DoF KDE action entropy decomposed into (H_L, H_R)
   parallel_reschedule.py          #   Causal-barrier idle excision & MuJoCo physics replay
+  adaptive_clock.py               #   Stage 4 inference-time dual-clock & hysteresis lock controller
 configs/
   bimanual_eval_config.json       #   Frozen Stage 1 evaluation protocol (policy_last, N=100)
+scripts/
+  export_kin_labels_npz.py        #   Export kin_seg (lead0/lead40) labels into Stage 3 npz format
 scripts/bimanual/                 # Reproducible audit, label, train, eval & plotting entrypoints
   run_stage2_audit.py             #   Equal-PreEndLen offline control & HDBSCAN audit
   make_showcase_figures.py        #   Generates Figs 1-3 (300 DPI)
   run_stage3_matrix.sh            #   3-seed controlled training + N=100 paired eval runner
+  eval_adaptive_clock.py          #   Stage 4 inference-time adaptive dual-clock evaluator
 experiments/
   bimanual_v1/SUMMARY.md          #   Mainline empirical summary
   bimanual_v1/stage1_eval_audit.md
   bimanual_v1/stage2_entropy_audit.md
+  bimanual_v1/stage3_full_3seed_results.md  # Full 3-seed insertion & cross-task transfer tables
   e1_lead/kin_seg_SUMMARY.md      #   Stage 0 Kin-seg + Precision Lead findings
 docs/
   index.html                      #   GitHub Pages / printable-PDF research showcase

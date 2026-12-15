@@ -45,9 +45,15 @@ MUJOCO_LOG.TXT
 *.local.md
 docs/TEAMMATE_HANDOFF.local.md
 
-# Private / interview prep (never push)
+# Private / interview / coursework / local dumps (never push)
 面试/
+小论文/
 slides/
+docs/PPT_SLIDE_GUIDE*.md
+scripts/course_ppt/
+scripts/run_course_3seed.sh
+scripts/bimanual/run_lab_*.sh
+data/exports/
 *Zone.Identifier
 
 # Local data mounts (symlinks look like files to git — no trailing slash)
